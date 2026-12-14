@@ -24,6 +24,7 @@ examples/        demo_parity_interactions.json   batches/<batch_id>/  every arti
 B=batches/final_batch_001_da_canary; S=00_FINAL_PIPELINE_CORE/scripts
 python3 $S/validate_tile.py $B --registry && python3 $S/assemble_tiles.py $B && python3 $S/validate_tile.py $B --strict
 python3 $S/selftest.py $B
+python3 $S/check_prerequisites.py batches     # every lesson comes after the lessons that teach its prerequisites; exit 1 on an ERROR
 python3 $S/run_pipeline.py batches/<new_batch> --max-usd 25 --plan      # what a driver run would do, no spend (drop --plan to run on Bedrock)
 python3 $S/visual_inventory.py <path_glossary_bundle.data_analyst.json>      # what a path needs from the player
 ```
