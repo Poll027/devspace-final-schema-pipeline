@@ -477,6 +477,23 @@ def unit_python_runner():
     ok = out.provenance and len(out.hidden_checks) >= 2
     fails += not ok
     print(("caught " if ok else "MISSED ") + f"python: {len(out.hidden_checks)} hidden checks derived (data and starter-variable mutations)")
+    fixed = "delivery_minutes = 50\nsla = 45\ndistance_km = 5\nmax_km = 10\n"
+    expression = "is_late = delivery_minutes > sla\nis_far = distance_km > max_km\nprint(is_late or is_far and not is_late)\n"
+    rule = {"type": "code_exercise", "public": {"runtime": {"kind": "python", "version": "0.29.5"},
+            "workspace": {"entry": "solution.py", "files": [{"path": "solution.py", "role": "editable", "content": fixed}]},
+            "constraints": {"allowed_syntax": ["name = value assignment", "using assigned names in an expression, as in the width * height example", "int, float, str and bool literals", "print()", "< <= > >= == !=", "and", "or", "not"], "blocked_syntax": []}},
+            "grading": {"solution_files": [{"path": "solution.py", "content": fixed + expression}],
+                        "tests": [{"test_id": "t1", "kind": "stdout_equals", "spec": {"expected": "True"}}]}}
+    rule_out = sandbox.run_exercise({"assets": []}, rule)
+    rule["grading"]["hidden_checks"] = rule_out.hidden_checks
+    changed_input = (fixed + expression).replace("distance_km = 5", "distance_km = 12")
+    accepted, _ = sandbox.grade_learner_py({"assets": []}, rule, changed_input)
+    hard_coded, _ = sandbox.grade_learner_py({"assets": []}, rule, fixed + "print(True)\n")
+    late_only, _ = sandbox.grade_learner_py({"assets": []}, rule, fixed + "print(delivery_minutes > sla)\n")
+    pair = any(h["check_id"] == "hc_pair_sla_distance_km_t1" and h["expected"]["value"] == "True" for h in rule_out.hidden_checks)
+    ok = not rule_out.problems and pair and accepted and not hard_coded and not late_only
+    fails += not ok
+    print(("caught " if ok else "MISSED ") + "python: changed fixture passes; hard-coded and late-only output fail hidden cases")
     verdict("a wrong expected row typed in the key", variant(lambda ix: ix["grading"]["tests"][0]["spec"]["expected"]["rows"].append([9])), "differs from spec.expected")
     verdict("a starter that already solves the task", variant(lambda ix: ix["public"]["workspace"]["files"][0].update(content=sol)), "starter code already passes")
     verdict("an unpinned runtime version", variant(lambda ix: ix["public"]["runtime"].update(version="3.12")), "pinned")

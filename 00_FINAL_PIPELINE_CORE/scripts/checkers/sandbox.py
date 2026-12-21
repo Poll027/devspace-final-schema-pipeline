@@ -465,13 +465,14 @@ def py_apply_var(code, name, value):
 
 
 def py_var_mutations(code):
-    """Candidate set_variable mutations: each top-level `name = <number|string>` assignment gets a different constant."""
+    """Mutate each input while restoring the other authored constants for a stable test case."""
     import ast
     out = []
     try:
         body = ast.parse(code).body
     except SyntaxError:
         return out
+    constants = []
     for n in body:
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Constant) and not isinstance(n.value.value, bool):
             v = n.value.value
@@ -481,8 +482,17 @@ def py_var_mutations(code):
                 new = v + "_x"
             else:
                 continue
-            out.append({"check_id": f"hc_var_{n.targets[0].id}", "mutation": {"ops": [{"op": "set_variable", "name": n.targets[0].id, "value": new}]}})
-    return out[:4]
+            constants.append((n.targets[0].id, v, new))
+    for name, _, new in constants[:4]:
+        ops = [{"op": "set_variable", "name": other, "value": value} for other, value, _ in constants if other != name]
+        ops.append({"op": "set_variable", "name": name, "value": new})
+        out.append({"check_id": f"hc_var_{name}", "mutation": {"ops": ops}})
+    for i, (first, _, first_new) in enumerate(constants[:4]):
+        for second, _, second_new in constants[i + 1:4]:
+            ops = [{"op": "set_variable", "name": name, "value": value} for name, value, _ in constants if name not in {first, second}]
+            ops += [{"op": "set_variable", "name": first, "value": first_new}, {"op": "set_variable", "name": second, "value": second_new}]
+            out.append({"check_id": f"hc_pair_{first}_{second}", "mutation": {"ops": ops}, "parents": (f"hc_var_{first}", f"hc_var_{second}")})
+    return out
 
 
 def _py_script(sid, entry, code, mounts, probes, extra=None, chart=False):
@@ -646,7 +656,12 @@ def run_python(registry, ix):
         mine = []
         for c in cands:
             m, why = _py_result(kind, spec, res[f"mut:{c['check_id']}"], tid)
-            if why is None and base is not None and not _py_match_vs(kind, spec, m, base):
+            pair_differs = False
+            if why is None:
+                for parent in c.get("parents", ()):
+                    single, single_error = _py_result(kind, spec, res[f"mut:{parent}"], tid)
+                    pair_differs |= single_error is None and not _py_match_vs(kind, spec, m, single)
+            if why is None and base is not None and (not _py_match_vs(kind, spec, m, base) or pair_differs):
                 mine.append({"check_id": f"{c['check_id']}_{tid}", "mutation": c["mutation"], "test_id": tid, "expected": _py_expected(kind, spec, m),
                              "ordered": bool(spec.get("ordered", False))})
         var = [h for h in mine if h["check_id"].startswith("hc_var_")]  # starter-variable checks always make the cut: they catch a program that ignores its inputs
